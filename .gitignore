@@ -1,2 +1,7 @@
 __pycache__/
-output/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.DS_Store

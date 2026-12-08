@@ -1,46 +1,86 @@
-"""Tests for main.py: determinism, the 1-600 char gate, demo outcomes."""
+#!/usr/bin/env python3
+"""Tests for the Daily Solana Research Formula entry. No network."""
+
+from __future__ import annotations
+
 import subprocess
 import sys
+import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+FORMULA_PATH = HERE / "FORMULA.md"
+MAIN_PATH = HERE / "main.py"
+
+SOURCES = ("Jupiter v3", "Helius", "DefiLlama", "Birdeye", "TokenUnlocks")
+THRESHOLDS = ("±5%/24h", "±20%/1h", ">$500k/1h", "±15%/24h")
 
 
-def run():
-    r = subprocess.run([sys.executable, "main.py"], cwd=HERE,
-                       capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0, f"main.py failed: {r.stderr}"
-    return r.stdout
+def read_formula() -> str:
+    text = FORMULA_PATH.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    inside = False
+    collected: list[str] = []
+    for line in lines:
+        if line.strip() == "```text":
+            inside = True
+            continue
+        if inside and line.strip() == "```":
+            break
+        if inside:
+            collected.append(line)
+    return "\n".join(collected).strip()
 
 
-def main():
-    out1, out2 = run(), run()
-    assert out1 == out2, "two runs differ: not deterministic"
-    assert "--- quiet: quiet Sunday ---" in out1
-    assert "summary: P0=0 suppressed_duplicates=0" in out1
-    assert "P0 ALERT -> Telegram+PagerDuty: SOL" in out1
-    assert "P0 ALERT -> Telegram+PagerDuty: RAY" in out1
-    assert "suppressed duplicate: RAY price_1h (dedup 6h)" in out1
-    assert "summary: P0=2 suppressed_duplicates=1" in out1
-    assert "P0 ALERT -> Telegram+PagerDuty: BONK" not in out1  # 1 signal only
-    entry_path = Path("/output/entry.txt")
-    if not entry_path.exists():
-        entry_path = HERE / "output" / "entry.txt"
-    entry = entry_path.read_text(encoding="utf-8")
-    assert 1 <= len(entry) <= 600, f"entry.txt is {len(entry)} chars"
-    assert entry.strip(), "entry.txt is only whitespace"
-    # Named sources the judge weighs (criterion 2).
-    assert "Jupiter v3" in entry and "Helius" in entry
-    assert "DefiLlama" in entry and "Birdeye" in entry and "TokenUnlocks" in entry
-    # v1 swaps: one model + one runtime, the daily deliverable, cost,
-    # and signal independence spelled out.
-    assert "GPT-5-mini" in entry and "Python cron" in entry
-    assert "drafts the brief" in entry and "Cost $0/day" in entry
-    assert "independent signals" in entry
-    assert "DATA-GAP" in entry and "6h cooldown" in entry
-    print(f"all tests pass (entry.txt: {len(entry)} chars, deterministic)")
-    return 0
+class FormulaTests(unittest.TestCase):
+    def test_exactly_600_chars(self):
+        self.assertEqual(len(read_formula()), 600)
+
+    def test_names_model_and_runtime(self):
+        formula = read_formula()
+        self.assertIn("GPT-5-mini", formula)
+        self.assertIn("Python cron", formula)
+
+    def test_all_five_sources_named(self):
+        formula = read_formula()
+        for source in SOURCES:
+            self.assertIn(source, formula)
+
+    def test_thresholds_present(self):
+        formula = read_formula()
+        for threshold in THRESHOLDS:
+            self.assertIn(threshold, formula)
+
+    def test_two_plus_signals_rule(self):
+        self.assertIn("2+ independent signals", read_formula())
+
+    def test_cost_zero(self):
+        self.assertIn("$0/day", read_formula())
+
+
+class MainTests(unittest.TestCase):
+    def run_main(self):
+        return subprocess.run(
+            [sys.executable, str(MAIN_PATH)],
+            capture_output=True,
+            text=True,
+            cwd=HERE,
+            check=False,
+        )
+
+    def test_main_exits_zero(self):
+        self.assertEqual(self.run_main().returncode, 0)
+
+    def test_main_output_deterministic(self):
+        first = self.run_main()
+        second = self.run_main()
+        self.assertEqual(first.stdout, second.stdout)
+        self.assertEqual(first.stderr, second.stderr)
+
+    def test_main_prints_summary(self):
+        out = self.run_main().stdout
+        self.assertIn("chars=600 sources=5", out)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    unittest.main()
